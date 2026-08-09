@@ -1,14 +1,19 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   calculateGrandTotal,
   calculateLineSubtotal,
   createBlankRow,
   createDefaultQuote,
+  createFreshQuote,
+  createQuoteDocumentTitle,
   formatCurrency,
+  formatSpanishDate,
+  getPrintableRows,
   normalizeQuote,
   sanitizeNumericInput,
+  toNonNegativeNumber,
   type Quote,
   type QuoteRow,
 } from "./quote";
@@ -37,11 +42,54 @@ type EditableRowField = "description" | "quantity" | "unitPrice";
 export default function App() {
   const [quote, setQuote] = useState<Quote>(loadQuote);
   const [printError, setPrintError] = useState<string | null>(null);
+  const [isNewQuoteDialogOpen, setIsNewQuoteDialogOpen] = useState(false);
+  const newQuoteButtonRef = useRef<HTMLButtonElement>(null);
+  const cancelNewQuoteButtonRef = useRef<HTMLButtonElement>(null);
+  const confirmNewQuoteButtonRef = useRef<HTMLButtonElement>(null);
   const total = calculateGrandTotal(quote.rows);
 
   useEffect(() => {
     saveQuote(quote);
   }, [quote]);
+
+  useEffect(() => {
+    if (!isNewQuoteDialogOpen) {
+      return;
+    }
+
+    cancelNewQuoteButtonRef.current?.focus();
+
+    function handleDialogKeyDown(event: KeyboardEvent): void {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsNewQuoteDialogOpen(false);
+        requestAnimationFrame(() => newQuoteButtonRef.current?.focus());
+        return;
+      }
+
+      if (event.key !== "Tab") {
+        return;
+      }
+
+      const firstControl = cancelNewQuoteButtonRef.current;
+      const lastControl = confirmNewQuoteButtonRef.current;
+
+      if (!firstControl || !lastControl) {
+        return;
+      }
+
+      if (event.shiftKey && document.activeElement === firstControl) {
+        event.preventDefault();
+        lastControl.focus();
+      } else if (!event.shiftKey && document.activeElement === lastControl) {
+        event.preventDefault();
+        firstControl.focus();
+      }
+    }
+
+    document.addEventListener("keydown", handleDialogKeyDown);
+    return () => document.removeEventListener("keydown", handleDialogKeyDown);
+  }, [isNewQuoteDialogOpen]);
 
   function updateRow(id: string, field: EditableRowField, value: string): void {
     const nextValue =
@@ -72,29 +120,62 @@ export default function App() {
     });
   }
 
+  function cancelNewQuote(): void {
+    setIsNewQuoteDialogOpen(false);
+    requestAnimationFrame(() => newQuoteButtonRef.current?.focus());
+  }
+
+  function confirmNewQuote(): void {
+    const nextQuote = createFreshQuote(quote);
+    setIsNewQuoteDialogOpen(false);
+    setQuote(nextQuote);
+    setPrintError(null);
+    requestAnimationFrame(() =>
+      document.getElementById(`description-${nextQuote.rows[0].id}`)?.focus(),
+    );
+  }
+
   async function printQuote(): Promise<void> {
     setPrintError(null);
+    const originalTitle = document.title;
+    document.title = createQuoteDocumentTitle(
+      quote.quoteNumber,
+      quote.shopName,
+    );
 
     try {
-      await invoke("print_current_webview");
-      return;
-    } catch {
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve()),
+      );
+
       try {
-        if (typeof window.print !== "function") {
-          throw new Error("La impresión no está disponible");
-        }
-        window.print();
+        await invoke("print_current_webview");
+        return;
       } catch {
-        setPrintError(
-          "No se pudo abrir el diálogo de impresión. Inténtalo de nuevo.",
-        );
+        try {
+          if (typeof window.print !== "function") {
+            throw new Error("La impresión no está disponible");
+          }
+          window.print();
+        } catch {
+          setPrintError(
+            "No se pudo abrir el diálogo de impresión. Inténtalo de nuevo.",
+          );
+        }
       }
+    } finally {
+      document.title = originalTitle;
     }
   }
 
   return (
     <main className="app-shell">
-      <section className="quote-document" aria-label="Editor de presupuesto">
+      <section
+        className="quote-document screen-only"
+        aria-label="Editor de presupuesto"
+        aria-hidden={isNewQuoteDialogOpen}
+        inert={isNewQuoteDialogOpen}
+      >
         <header className="quote-header">
           <div className="brand-block">
             <label className="sr-only" htmlFor="shop-name">
@@ -116,14 +197,20 @@ export default function App() {
             <p>PRESUPUESTO</p>
           </div>
 
-          <button
-            className="print-button screen-only"
-            type="button"
-            onClick={printQuote}
-          >
-            <span aria-hidden="true">↗</span>
-            Imprimir / Guardar como PDF
-          </button>
+          <div className="header-actions screen-only">
+            <button
+              ref={newQuoteButtonRef}
+              className="new-quote-button"
+              type="button"
+              onClick={() => setIsNewQuoteDialogOpen(true)}
+            >
+              Nuevo presupuesto
+            </button>
+            <button className="print-button" type="button" onClick={printQuote}>
+              <span aria-hidden="true">↗</span>
+              Imprimir / Guardar como PDF
+            </button>
+          </div>
         </header>
 
         {printError && (
@@ -214,7 +301,110 @@ export default function App() {
 
         <footer className="document-note">Gracias por su preferencia.</footer>
       </section>
+
+      {isNewQuoteDialogOpen && (
+        <div className="dialog-overlay screen-only">
+          <section
+            className="confirmation-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-quote-dialog-title"
+            aria-describedby="new-quote-dialog-description"
+          >
+            <h2 id="new-quote-dialog-title">¿Crear un nuevo presupuesto?</h2>
+            <p id="new-quote-dialog-description">
+              Se descartarán los artículos y todos los datos del presupuesto
+              actual. El nombre del negocio se conservará.
+            </p>
+            <div className="dialog-actions">
+              <button
+                ref={cancelNewQuoteButtonRef}
+                className="dialog-cancel-button"
+                type="button"
+                onClick={cancelNewQuote}
+              >
+                Cancelar
+              </button>
+              <button
+                ref={confirmNewQuoteButtonRef}
+                className="dialog-confirm-button"
+                type="button"
+                onClick={confirmNewQuote}
+              >
+                Descartar y crear nuevo
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      <PrintQuoteDocument quote={quote} />
     </main>
+  );
+}
+
+function PrintQuoteDocument({ quote }: { quote: Quote }) {
+  const rows = getPrintableRows(quote.rows);
+  const total = calculateGrandTotal(rows);
+
+  return (
+    <article className="print-document print-only" aria-label="Presupuesto">
+      <header className="print-document-header">
+        <p className="print-shop-name">
+          {quote.shopName.trim() || "Nombre del negocio"}
+        </p>
+        <h1>PRESUPUESTO</h1>
+      </header>
+
+      <dl className="print-meta">
+        <div>
+          <dt>Número de presupuesto</dt>
+          <dd>{quote.quoteNumber.trim() || "Sin número"}</dd>
+        </div>
+        <div>
+          <dt>Fecha</dt>
+          <dd>{formatSpanishDate(quote.quoteDate)}</dd>
+        </div>
+      </dl>
+
+      <table className="print-table">
+        <thead>
+          <tr>
+            <th scope="col">Descripción</th>
+            <th scope="col">Cantidad</th>
+            <th scope="col">Precio unitario</th>
+            <th scope="col">Subtotal</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length > 0 ? (
+            rows.map((row) => (
+              <tr key={row.id}>
+                <td>{row.description.trim() || "Sin descripción"}</td>
+                <td>{row.quantity.trim() || "0"}</td>
+                <td>{formatCurrency(toNonNegativeNumber(row.unitPrice))}</td>
+                <td>{formatCurrency(calculateLineSubtotal(row))}</td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td className="print-empty-state" colSpan={4}>
+                Este presupuesto no incluye artículos.
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <section className="print-total" aria-label="Total del presupuesto">
+        <span>Total</span>
+        <strong>{formatCurrency(total)}</strong>
+      </section>
+
+      <footer className="print-note">
+        Gracias por su preferencia. Este presupuesto es informativo.
+      </footer>
+    </article>
   );
 }
 

@@ -4,7 +4,12 @@ import {
   calculateGrandTotal,
   calculateLineSubtotal,
   createDefaultQuote,
+  createFreshQuote,
+  createQuoteDocumentTitle,
   formatCurrency,
+  formatSpanishDate,
+  getPrintableRows,
+  incrementQuoteNumber,
   normalizeQuote,
   sanitizeNumericInput,
   toNonNegativeNumber,
@@ -34,6 +39,151 @@ describe("quote calculations", () => {
   it("formats safe dollar amounts in a Spanish locale with two decimals", () => {
     expect(formatCurrency(1234.5)).toBe("$1234,50");
     expect(formatCurrency(Number.NaN)).toBe("$0,00");
+  });
+});
+
+describe("print formatting", () => {
+  it("creates a descriptive title from the current quote fields", () => {
+    expect(createQuoteDocumentTitle(" Q-002 ", " Mi negocio ")).toBe(
+      "Presupuesto Q-002 - Mi negocio",
+    );
+  });
+
+  it("uses natural Spanish fallbacks for blank fields", () => {
+    expect(createQuoteDocumentTitle("  ", "\n\t")).toBe(
+      "Presupuesto Sin número - Nombre del negocio",
+    );
+  });
+
+  it("replaces filename-invalid and control characters", () => {
+    expect(
+      createQuoteDocumentTitle(" Q:<002>|?* ", " Mi/negocio\\central\u0000 "),
+    ).toBe("Presupuesto Q 002 - Mi negocio central");
+  });
+
+  it("removes whitespace introduced by leading invalid characters", () => {
+    expect(createQuoteDocumentTitle("/Q", "/Negocio")).toBe(
+      "Presupuesto Q - Negocio",
+    );
+  });
+
+  it("collapses whitespace and replacement separators", () => {
+    expect(
+      createQuoteDocumentTitle(" Q   002 ", " Taller///   del\nCentro "),
+    ).toBe("Presupuesto Q 002 - Taller del Centro");
+  });
+
+  it("keeps Unicode and truncates long titles without splitting surrogates", () => {
+    const title = createQuoteDocumentTitle(
+      "Ñ-🧾",
+      `Cotización ${"🚀".repeat(100)}`,
+    );
+
+    expect(title.startsWith("Presupuesto Ñ-🧾 - Cotización ")).toBe(true);
+    expect(Array.from(title)).toHaveLength(120);
+    expect(title.endsWith("🚀")).toBe(true);
+    expect(title).not.toContain("�");
+  });
+
+  it("removes trailing periods and spaces", () => {
+    expect(createQuoteDocumentTitle("Q-002... ", "Mi negocio...   ")).toBe(
+      "Presupuesto Q-002 - Mi negocio",
+    );
+  });
+
+  it("never returns a blank title when fields contain only unsafe content", () => {
+    expect(createQuoteDocumentTitle("///", "\u0000***")).toBe(
+      "Presupuesto Sin número - Nombre del negocio",
+    );
+  });
+
+  it("formats valid ISO dates as a human-readable Spanish date", () => {
+    expect(formatSpanishDate("2026-08-07")).toBe("7 de agosto de 2026");
+    expect(formatSpanishDate("2024-02-29")).toBe("29 de febrero de 2024");
+    expect(formatSpanishDate("2026-02-31")).toBe("Fecha no especificada");
+    expect(formatSpanishDate("")).toBe("Fecha no especificada");
+  });
+
+  it("omits untouched and whitespace-only blank rows from print", () => {
+    const rows = [
+      { id: "blank", description: "", quantity: "1", unitPrice: "" },
+      { id: "spaces", description: "  ", quantity: " ", unitPrice: "  " },
+      { id: "item", description: "Servicio", quantity: "1", unitPrice: "25" },
+      { id: "changed-quantity", description: "", quantity: "2", unitPrice: "" },
+    ];
+
+    expect(getPrintableRows(rows).map(({ id }) => id)).toEqual([
+      "item",
+      "changed-quantity",
+    ]);
+  });
+
+  it("returns no printable rows when every editor row is blank", () => {
+    expect(
+      getPrintableRows([
+        { id: "blank", description: "", quantity: "1", unitPrice: "" },
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("new quotes", () => {
+  it("increments the final numeric suffix while preserving its padding", () => {
+    expect(incrementQuoteNumber("Q-001")).toBe("Q-002");
+    expect(incrementQuoteNumber("PRES-009")).toBe("PRES-010");
+    expect(incrementQuoteNumber("99")).toBe("100");
+    expect(incrementQuoteNumber("PRES-2026-A-099")).toBe("PRES-2026-A-100");
+  });
+
+  it("uses safe fallbacks when there is no numeric suffix", () => {
+    expect(incrementQuoteNumber("SIN-NUMERO")).toBe("SIN-NUMERO-001");
+    expect(incrementQuoteNumber("")).toBe("Q-001");
+  });
+
+  it("increments suffixes beyond the safe integer range as digit strings", () => {
+    expect(incrementQuoteNumber("Q-999999999999999999999999999999")).toBe(
+      "Q-1000000000000000000000000000000",
+    );
+    expect(incrementQuoteNumber("Q-000000000000000000000000000009")).toBe(
+      "Q-000000000000000000000000000010",
+    );
+  });
+
+  it("preserves the shop name and creates a dated quote with one blank row", () => {
+    const current = {
+      shopName: "Taller del Centro",
+      quoteDate: "2026-08-08",
+      quoteNumber: "Q-041",
+      rows: [
+        { id: "old-1", description: "Trabajo", quantity: "2", unitPrice: "50" },
+        {
+          id: "old-2",
+          description: "Material",
+          quantity: "1",
+          unitPrice: "20",
+        },
+      ],
+    };
+
+    expect(
+      createFreshQuote(current, {
+        idFactory: () => "fresh-row",
+        today: "2026-08-09",
+      }),
+    ).toEqual({
+      shopName: "Taller del Centro",
+      quoteDate: "2026-08-09",
+      quoteNumber: "Q-042",
+      rows: [
+        {
+          id: "fresh-row",
+          description: "",
+          quantity: "1",
+          unitPrice: "",
+        },
+      ],
+    });
+    expect(current.rows).toHaveLength(2);
   });
 });
 

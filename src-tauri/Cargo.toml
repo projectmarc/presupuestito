@@ -1,6 +1,6 @@
 [package]
 name = "presupuestito"
-version = "0.1.0"
+version = "0.1.1"
 description = "A compact desktop editor for informal quotes and budgets"
 authors = ["Presupuestito contributors"]
 edition = "2021"

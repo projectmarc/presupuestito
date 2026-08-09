@@ -21,6 +21,22 @@ const DEFAULT_SHOP_NAME = "Tu negocio";
 const PREVIOUS_DEFAULT_SHOP_NAME = "Your Shop";
 const DEFAULT_QUOTE_NUMBER = "Q-001";
 const MAX_STORED_ROWS = 250;
+const MAX_DOCUMENT_TITLE_LENGTH = 120;
+const INVALID_FILENAME_CHARACTERS = /[\u0000-\u001f\u007f-\u009f<>:"/\\|?*]+/g;
+const SPANISH_MONTHS = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+] as const;
 
 function createId(): string {
   return crypto.randomUUID();
@@ -32,6 +48,48 @@ export function getToday(): string {
   const month = String(now.getMonth() + 1).padStart(2, "0");
   const day = String(now.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+export function formatSpanishDate(value: string): string {
+  if (!isValidIsoDate(value)) {
+    return "Fecha no especificada";
+  }
+
+  const [year, month, day] = value.split("-").map(Number);
+  return `${day} de ${SPANISH_MONTHS[month - 1]} de ${year}`;
+}
+
+export function getPrintableRows(rows: QuoteRow[]): QuoteRow[] {
+  return rows.filter(
+    (row) =>
+      row.description.trim() !== "" ||
+      row.unitPrice.trim() !== "" ||
+      (row.quantity.trim() !== "" && row.quantity.trim() !== "1"),
+  );
+}
+
+function sanitizeDocumentTitlePart(value: string, fallback: string): string {
+  const safeValue = value
+    .replace(INVALID_FILENAME_CHARACTERS, " ")
+    .replace(/\s+/gu, " ")
+    .trim()
+    .replace(/[.\s]+$/gu, "");
+
+  return safeValue || fallback;
+}
+
+export function createQuoteDocumentTitle(
+  quoteNumber: string,
+  shopName: string,
+): string {
+  const number = sanitizeDocumentTitlePart(quoteNumber, "Sin número");
+  const name = sanitizeDocumentTitlePart(shopName, "Nombre del negocio");
+  const title = `Presupuesto ${number} - ${name}`;
+
+  return Array.from(title)
+    .slice(0, MAX_DOCUMENT_TITLE_LENGTH)
+    .join("")
+    .replace(/[.\s]+$/gu, "");
 }
 
 export function createBlankRow(idFactory: () => string = createId): QuoteRow {
@@ -50,6 +108,49 @@ export function createDefaultQuote(options: NormalizeOptions = {}): Quote {
     shopName: DEFAULT_SHOP_NAME,
     quoteDate: options.today ?? getToday(),
     quoteNumber: DEFAULT_QUOTE_NUMBER,
+    rows: [createBlankRow(idFactory)],
+  };
+}
+
+export function incrementQuoteNumber(value: string): string {
+  if (value === "") {
+    return DEFAULT_QUOTE_NUMBER;
+  }
+
+  const suffix = value.match(/\d+$/)?.[0];
+  if (!suffix) {
+    return `${value}-001`;
+  }
+
+  const digits = suffix.split("");
+  let carry = 1;
+
+  for (let index = digits.length - 1; index >= 0 && carry; index -= 1) {
+    if (digits[index] === "9") {
+      digits[index] = "0";
+    } else {
+      digits[index] = String(digits[index].charCodeAt(0) - 47);
+      carry = 0;
+    }
+  }
+
+  if (carry) {
+    digits.unshift("1");
+  }
+
+  return `${value.slice(0, -suffix.length)}${digits.join("")}`;
+}
+
+export function createFreshQuote(
+  current: Quote,
+  options: NormalizeOptions = {},
+): Quote {
+  const idFactory = options.idFactory ?? createId;
+
+  return {
+    shopName: current.shopName,
+    quoteDate: options.today ?? getToday(),
+    quoteNumber: incrementQuoteNumber(current.quoteNumber),
     rows: [createBlankRow(idFactory)],
   };
 }

@@ -2,16 +2,29 @@
 
 Presupuestito is a compact Tauri desktop app for creating informal quotes and budgets. It keeps the current quote on the device, calculates line subtotals and the grand total, and uses the system print dialog for paper or PDF output.
 
-## Descargas
+> **Language:** The application interface is currently available only in Spanish.
 
-Descarga la versión más reciente desde [GitHub Releases](https://github.com/projectmarc/presupuestito/releases):
+## Downloads
 
-- **Windows x86_64:** usa el instalador `.msi` o `.exe`.
-- **Linux x86_64:** usa el paquete `.AppImage` o `.deb`.
-- **macOS Apple Silicon:** usa el `.dmg` para `aarch64`.
-- **macOS Intel:** usa el `.dmg` para `x86_64`.
+Download the latest version from [GitHub Releases](https://github.com/projectmarc/presupuestito/releases):
 
-> **Aviso importante:** los binarios iniciales no están firmados ni notarizados. Windows SmartScreen y macOS Gatekeeper pueden mostrar una advertencia antes de abrir la aplicación. Descarga Presupuestito únicamente desde la página oficial de Releases enlazada arriba.
+- **Windows x86_64:** use the `.msi` or `.exe` installer.
+- **Linux x86_64:** use the `.AppImage`, `.deb`, or `.rpm` package.
+- **macOS Apple Silicon:** use the `aarch64` `.dmg`.
+- **macOS Intel:** use the `x86_64` `.dmg`.
+
+> **Important:** Release binaries are unsigned and not notarized. Windows SmartScreen or macOS Gatekeeper may display a warning before opening the application. Download Presupuestito only from the official Releases page linked above.
+
+Presupuestito does not currently update itself. To upgrade, download and install the newer version manually from the Releases page.
+
+## Features
+
+- Edit the business name, quote number, date, descriptions, quantities, and unit prices in one compact view.
+- Calculate line subtotals and the grand total automatically.
+- Save the current quote on the device and restore it when the app reopens.
+- Start a new quote through a keyboard-accessible confirmation flow while preserving the business name and incrementing the quote number.
+- Print a dedicated black-and-white document without application controls.
+- Suggest a safe PDF filename based on the quote number and business name.
 
 ## Quick Start
 
@@ -35,6 +48,6 @@ npm run desktop:dev
 
 ## Data And Output
 
-The current quote is saved automatically in local storage and restored when the app reopens. Use **Imprimir / Guardar como PDF** to open the native print dialog on macOS; other platforms fall back to the webview print dialog. Controls are removed automatically from the printed document.
+The print action opens the native print dialog on macOS; other platforms fall back to the webview print dialog. Printed output is designed for A4 paper or PDF.
 
 The MVP intentionally excludes taxes, clients, inventory, accounting, and quote history.

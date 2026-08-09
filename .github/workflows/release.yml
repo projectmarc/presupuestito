@@ -67,9 +67,9 @@ jobs:
           tagName: v__VERSION__
           releaseName: Presupuestito v__VERSION__
           releaseBody: |
-            Primera versión pública de Presupuestito.
+            Presupuestito is a compact desktop app for creating and printing informal quotes. The interface is currently available only in Spanish.
 
-            Descarga el archivo correspondiente a tu sistema operativo. Estos binarios no están firmados, por lo que Windows SmartScreen y macOS Gatekeeper pueden mostrar advertencias.
+            Download the package for your operating system. Release binaries are unsigned and not notarized, so Windows SmartScreen or macOS Gatekeeper may display a warning.
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
